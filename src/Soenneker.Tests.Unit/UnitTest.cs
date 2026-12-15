@@ -46,6 +46,7 @@ public abstract class UnitTest : LoggingTest, IAsyncInitializer, IAsyncDisposabl
     /// </summary>
     /// <param name="autoFaker"></param>
     /// <param name="enableLogging">Whether to enable logging to the current TUnit test context.</param>
+    [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("The TUnit log sink uses reflection to format structured properties.")]
     protected UnitTest(AutoFaker? autoFaker = null, bool enableLogging = true)
     {
         if (enableLogging)
