@@ -21,20 +21,21 @@ namespace Soenneker.Tests.Unit;
 /// <inheritdoc cref="IAsyncInitializer" />
 public abstract class UnitTest : LoggingTest, IAsyncInitializer, IAsyncDisposable
 {
-    private readonly Lazy<Faker> _faker;
+    private Faker? _faker;
+    private readonly Lock? _loggingGate;
     private readonly Lazy<AutoFaker> _autoFaker;
 
-    private readonly ILoggerFactory? _standaloneFactory;
-    private readonly SerilogLoggerProvider? _provider;
-    private readonly TUnitTestContextSink? _sink;
-    private readonly Logger? _serilogLogger;
+    private ILoggerFactory? _standaloneFactory;
+    private SerilogLoggerProvider? _provider;
+    private TUnitTestContextSink? _sink;
+    private Logger? _serilogLogger;
 
     private ValueAtomicBool _disposed;
 
     /// <summary>
     /// Gets the lazily created Bogus generator.
     /// </summary>
-    public Faker Faker => _faker.Value;
+    public Faker Faker => Volatile.Read(ref _faker) ?? LazyInitializer.EnsureInitialized(ref _faker, () => _autoFaker.Value.Faker);
 
     /// <summary>
     /// Gets the lazily created object-graph generator.
@@ -48,22 +49,26 @@ public abstract class UnitTest : LoggingTest, IAsyncInitializer, IAsyncDisposabl
     /// <param name="enableLogging">Whether to enable logging to the current TUnit test context.</param>
     protected UnitTest(AutoFaker? autoFaker = null, bool enableLogging = true)
     {
+        _autoFaker = autoFaker is null ? new Lazy<AutoFaker>(static () => new AutoFaker()) : new Lazy<AutoFaker>(autoFaker);
+
         if (enableLogging)
         {
-            _sink = new TUnitTestContextSink();
-
-            Logger serilog = new LoggerConfiguration().MinimumLevel.Verbose().WriteTo.Sink(_sink).Enrich.FromLogContext().CreateLogger();
-
-            _serilogLogger = serilog;
-            _provider = new SerilogLoggerProvider(serilog, dispose: false);
-            _standaloneFactory = LoggerFactory.Create(b => b.AddProvider(_provider));
-
-            LazyLogger = new Lazy<ILogger<LoggingTest>>(() => _standaloneFactory.CreateLogger<LoggingTest>(), LazyThreadSafetyMode.ExecutionAndPublication);
+            _loggingGate = new Lock();
+            LazyLogger = new Lazy<ILogger<LoggingTest>>(CreateLogger);
         }
+    }
 
-        _autoFaker = new Lazy<AutoFaker>(() => autoFaker ?? new AutoFaker(), LazyThreadSafetyMode.ExecutionAndPublication);
-
-        _faker = new Lazy<Faker>(() => _autoFaker.Value.Faker, LazyThreadSafetyMode.ExecutionAndPublication);
+    private ILogger<LoggingTest> CreateLogger()
+    {
+        lock (_loggingGate!)
+        {
+            ObjectDisposedException.ThrowIf(_disposed.Value, this);
+            _sink = new TUnitTestContextSink();
+            _serilogLogger = new LoggerConfiguration().MinimumLevel.Verbose().WriteTo.Sink(_sink).Enrich.FromLogContext().CreateLogger();
+            _provider = new SerilogLoggerProvider(_serilogLogger, dispose: false);
+            _standaloneFactory = new LoggerFactory([_provider], new LoggerFilterOptions { MinLevel = LogLevel.Information });
+            return _standaloneFactory.CreateLogger<LoggingTest>();
+        }
     }
 
     public virtual Task InitializeAsync()
@@ -73,10 +78,11 @@ public abstract class UnitTest : LoggingTest, IAsyncInitializer, IAsyncDisposabl
 
     public virtual async ValueTask DisposeAsync()
     {
-        if (!_disposed.TrySetTrue())
+        if (_loggingGate is null || !_disposed.TrySetTrue())
             return;
 
-        _standaloneFactory?.Dispose();
+        lock (_loggingGate)
+            _standaloneFactory?.Dispose();
 
         if (_provider is not null)
             await _provider.DisposeAsync().NoSync();
