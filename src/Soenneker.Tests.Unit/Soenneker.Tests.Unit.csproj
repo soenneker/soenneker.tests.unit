@@ -46,7 +46,7 @@
     <ItemGroup>
         <PackageReference Include="Soenneker.Serilog.Sinks.TUnit" Version="11.0.215" />
         <PackageReference Include="Soenneker.Tests.Logging" Version="11.0.179" />
-        <PackageReference Include="Soenneker.Utils.AutoBogus" Version="11.0.1068" />
+        <PackageReference Include="Soenneker.Utils.AutoBogus" Version="11.0.1069" />
         <PackageReference Include="Soenneker.Utils.Logger" Version="11.0.618" />
     </ItemGroup>
     <ItemGroup>
